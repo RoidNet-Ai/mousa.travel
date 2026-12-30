@@ -134,13 +134,10 @@ def validate_data_safety(path):
     assert rows[0][0].startswith("Question ID"), "bad header"
     answers = {(r[0], r[1]): r[2] for r in rows[1:] if len(r) > 2}
     assert answers.get(("PSL_DATA_COLLECTION_COLLECTS_PERSONAL_DATA", "")) == "false"
-    assert answers.get(("PSL_SUPPORTED_ACCOUNT_CREATION_METHODS", "PSL_ACM_NONE")) == "true"
     true_rows = [k for k, v in answers.items() if v == "true"]
-    # Only account-none and deletion-no may be true; no data type is selected.
-    assert set(true_rows) == {
-        ("PSL_SUPPORTED_ACCOUNT_CREATION_METHODS", "PSL_ACM_NONE"),
-        ("PSL_SUPPORT_DATA_DELETION_BY_USER", "DATA_DELETION_NO"),
-    }, true_rows
+    # No data collected: Google rejects account/deletion answers in this
+    # state (400 "You cannot answer ..."), so no row may be true.
+    assert true_rows == [], true_rows
     blank_ephemeral = [r for r in rows[1:] if len(r) > 2 and "EPHEMERAL" in r[0] and r[2] == ""
                        and answers.get((r[0].replace("_EPHEMERAL", ""), r[1])) == "true"]
     print("DS_STRUCTURAL_OK rows=", len(rows) - 1, "true_rows=", true_rows,
