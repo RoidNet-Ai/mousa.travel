@@ -26,12 +26,12 @@ jobs:
           ls -la app/build/outputs/apk/release app/build/outputs/bundle/release
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           echo "build-tools: $BT"
-          $BT/aapt dump badging app/build/outputs/apk/release/app-release.apk | head -5
+          $BT/aapt dump badging app/build/outputs/apk/release/app-release.apk > /tmp/badging.txt; head -5 /tmp/badging.txt
           echo "--- permissions ---"
           $BT/aapt dump permissions app/build/outputs/apk/release/app-release.apk || true
           echo "--- icon in apk ---"
           unzip -l app/build/outputs/apk/release/app-release.apk | grep -i ic_launcher
-          $BT/apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk | head -4
+          $BT/apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk > /tmp/certs.txt; head -4 /tmp/certs.txt
       - name: Emulator proof on exact release APK
         uses: reactivecircus/android-emulator-runner@v2
         with:
