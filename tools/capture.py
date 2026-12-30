@@ -64,8 +64,12 @@ def swipe_up():
 
 
 def focus():
-    out = adb("shell", "dumpsys", "window", "windows")
-    m = re.findall(r"mCurrentFocus=.*", out)
+    out = adb("shell", "dumpsys", "activity", "activities")
+    m = re.findall(r"(?:topResumedActivity|ResumedActivity).*", out)
+    if m:
+        return m[0]
+    out = adb("shell", "dumpsys", "window")
+    m = re.findall(r"mFocusedApp=.*", out)
     return m[0] if m else out[:200]
 
 
@@ -77,6 +81,8 @@ def flow(prefix, words):
     shot(prefix + "-02-type")
     tap_text(words["city"])
     shot(prefix + "-03-list")
+    for item in words["check"]:
+        tap_text(item, required=False)
     swipe_up()
     shot(prefix + "-04-list2")
     swipe_up(); swipe_up(); swipe_up(); swipe_up()
@@ -92,6 +98,7 @@ def flow(prefix, words):
     adb("shell", "input", "keyevent", "111")  # hide keyboard
     time.sleep(0.6)
     tap_text(words["addbtn"])
+    swipe_up(); swipe_up(); swipe_up(); swipe_up(); swipe_up()
     shot(prefix + "-06-added")
     tap_text(words["ready"])
     shot(prefix + "-07-ready")
@@ -104,7 +111,8 @@ def main():
     print("FOCUS_START", focus())
     en = {"choose": "Choose your trip type", "city": "City trip",
           "ready": "Ready", "settings": "Settings", "home": "Home",
-          "hint": "Write a new item", "addbtn": "Add item"}
+          "hint": "Write a new item", "addbtn": "Add item",
+          "check": ["Passport or ID card", "Ticket or booking", "Wallet"]}
     flow("en", en)
     # Switch to Arabic from Settings, then mirror the flow.
     tap_text("Settings")
@@ -112,7 +120,8 @@ def main():
     tap_text("الرئيسية")
     ar = {"choose": "اختر نوع الرحلة", "city": "رحلة مدينة",
           "ready": "الجاهزية", "settings": "الإعدادات", "home": "الرئيسية",
-          "hint": "اكتب غرضًا جديدًا", "addbtn": "إضافة غرض"}
+          "hint": "اكتب غرضًا جديدًا", "addbtn": "إضافة غرض",
+          "check": ["جواز السفر أو الهوية", "التذكرة أو الحجز", "المحفظة"]}
     flow("ar", ar)
     # Back to English home for the back-press proof.
     tap_text("الإعدادات")
