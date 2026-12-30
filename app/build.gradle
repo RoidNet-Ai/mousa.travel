@@ -1,12 +1,12 @@
 plugins { id 'com.android.application' }
 android {
     namespace 'com.mousa.travel'
-    compileSdk 35
+    compileSdk 36
     defaultConfig {
         applicationId 'com.mousa.travel'
         minSdk 24
-        targetSdk 35
-        versionCode 9002
+        targetSdk 36
+        versionCode 9003
         versionName '2.0.0'
     }
     signingConfigs {

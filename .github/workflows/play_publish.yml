@@ -10,7 +10,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.7' }
+        with: { gradle-version: '8.9' }
       - name: Owner-rules guard
         run: python3 tools/guard.py
       - name: Build signed release AAB (unified key)

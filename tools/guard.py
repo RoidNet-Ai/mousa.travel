@@ -19,8 +19,8 @@ for needle in ("Press back again to exit", "اضغط مرة ثانية للخر�
         fails.append("double-back-to-exit guard missing: " + needle)
 if re.search(r"[٠-٩]", java):
     fails.append("Arabic-Indic digits found; Latin digits only")
-if "targetSdk 35" not in gradle:
-    fails.append("targetSdk must be 35")
+if "targetSdk 36" not in gradle:
+    fails.append("targetSdk must be 36")
 if "com.mousa.travel" not in gradle:
     fails.append("applicationId must stay com.mousa.travel")
 for needle in ('t("Edit"', 't("Delete"', "confirmDelete", "editItem"):
@@ -31,4 +31,4 @@ if fails:
     for f in fails:
         print("-", f)
     sys.exit(1)
-print("GUARD_OK zero-permissions no-webview double-back latin-digits target35 edit-delete")
+print("GUARD_OK zero-permissions no-webview double-back latin-digits target36 edit-delete")

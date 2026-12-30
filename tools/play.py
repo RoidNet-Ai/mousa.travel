@@ -16,7 +16,7 @@ import sys
 PKG = "com.mousa.travel"
 PB = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications"
 UP = "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications"
-VERSION_CODE = 9002
+VERSION_CODE = 9003
 VERSION_NAME = "2.0.0"
 
 LISTINGS = {
@@ -122,7 +122,7 @@ def read_state(s, label):
         st, bun = req(s, "GET", f"{PB}/{PKG}/edits/{eid}/bundles")
         codes = [b.get("versionCode") for b in bun.get("bundles", [])]
         print(label, "BUNDLES", st, "count=", len(codes), "max=", max(codes) if codes else None,
-              "has9002=", VERSION_CODE in codes)
+              "has9003=", VERSION_CODE in codes)
         return det, lst, tr
     finally:
         st, d = req(s, "DELETE", f"{PB}/{PKG}/edits/{eid}")
