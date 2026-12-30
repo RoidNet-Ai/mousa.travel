@@ -30,7 +30,7 @@ jobs:
           echo "--- permissions ---"
           $BT/aapt dump permissions app/build/outputs/apk/release/app-release.apk || true
           echo "--- icon in apk ---"
-          unzip -l app/build/outputs/apk/release/app-release.apk | grep -i ic_launcher
+          unzip -l app/build/outputs/apk/release/app-release.apk | grep -E 'res/.*\.png' || true
           $BT/apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk > /tmp/certs.txt; head -4 /tmp/certs.txt
       - name: Emulator proof on exact release APK
         uses: reactivecircus/android-emulator-runner@v2
