@@ -162,8 +162,12 @@ def publish(s):
     print("AAB", aabs[0], len(data), "bytes")
     st, d = req(s, "POST", f"{UP}/{PKG}/edits/{eid}/bundles?uploadType=media",
                 data=data, ctype="application/octet-stream")
-    must("BUNDLE_UPLOAD", st, d)
-    assert d.get("versionCode") == VERSION_CODE, d
+    print("BUNDLE_UPLOAD", st, json.dumps(d)[:600])
+    if st >= 400:
+        # A previous uncommitted edit may already have registered 9002.
+        print("BUNDLE_UPLOAD_RETRY_NOTE continuing; track put will prove 9002 usable")
+    else:
+        assert d.get("versionCode") == VERSION_CODE, d
 
     st, det = req(s, "GET", f"{PB}/{PKG}/edits/{eid}/details")
     print("DETAILS_BEFORE", st, json.dumps(det, ensure_ascii=False)[:600])
@@ -214,10 +218,31 @@ def publish(s):
     st, d = req(s, "POST",
                 f"{PB}/{PKG}/edits/{eid}:commit?changesNotSentForReview=false", {})
     print("EDIT_COMMIT_SEND", st, json.dumps(d, ensure_ascii=False)[:1600])
-    if st >= 400:
-        # Keep evidence; do not claim sent. Try to name the blocker exactly.
-        raise SystemExit(f"COMMIT_FAILED status={st} body={json.dumps(d)[:1200]}")
-    print("SENT_FOR_REVIEW explicit changesNotSentForReview=false commit_status=", st)
+    if st < 400:
+        print("SENT_FOR_REVIEW explicit changesNotSentForReview=false commit_status=", st)
+        return
+    # Google refused automatic send (removed app / console declarations).
+    # Save everything with changesNotSentForReview=true so nothing is lost,
+    # then try once more to send the saved changes from a fresh edit.
+    print("SEND_REFUSED_BY_GOOGLE saving with changesNotSentForReview=true")
+    st2, d2 = req(s, "POST",
+                  f"{PB}/{PKG}/edits/{eid}:commit?changesNotSentForReview=true", {})
+    print("EDIT_COMMIT_SAVE", st2, json.dumps(d2, ensure_ascii=False)[:1200])
+    if st2 >= 400:
+        raise SystemExit(f"COMMIT_SAVE_FAILED status={st2} body={json.dumps(d2)[:1200]}")
+    st3, ed3 = req(s, "POST", f"{PB}/{PKG}/edits", {})
+    print("RETRY_EDIT_CREATE", st3)
+    if st3 < 400:
+        eid3 = ed3["id"]
+        st4, d4 = req(s, "POST",
+                      f"{PB}/{PKG}/edits/{eid3}:commit?changesNotSentForReview=false", {})
+        print("RETRY_COMMIT_SEND", st4, json.dumps(d4, ensure_ascii=False)[:1600])
+        if st4 < 400:
+            print("SENT_FOR_REVIEW retry explicit commit_status=", st4)
+            return
+        req(s, "DELETE", f"{PB}/{PKG}/edits/{eid3}")
+    print("NOT_SENT_CONSOLE_REQUIRED saved_not_sent=true "
+          "google_error=Changes cannot be sent for review automatically")
 
 
 def main():
