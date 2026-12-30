@@ -134,6 +134,9 @@ def main():
     f1 = focus()
     print("FOCUS_AFTER_FIRST_BACK", f1)
     assert PKG in f1, "app exited on first back press"
+    # Screenshot above takes over 2s, so warn once more then exit within 2s.
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(0.5)
     adb("shell", "input", "keyevent", "4")  # second back within 2s: exit
     time.sleep(1.5)
     f2 = focus()
