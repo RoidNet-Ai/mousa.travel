@@ -1,0 +1,55 @@
+name: Build release + emulator proof
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - name: Owner-rules guard
+        run: python3 tools/guard.py
+      - name: Build signed release APK and AAB (unified key)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_STORE_PASSWORD: ${{ secrets.KEYSTORE_STORE_PASSWORD }}
+          KEYSTORE_KEY_ALIAS: ${{ secrets.KEYSTORE_KEY_ALIAS }}
+          KEYSTORE_KEY_PASSWORD: ${{ secrets.KEYSTORE_KEY_PASSWORD }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > /tmp/ks.jks
+          export KS_PATH=/tmp/ks.jks
+          gradle :app:assembleRelease :app:bundleRelease --no-daemon
+          ls -la app/build/outputs/apk/release app/build/outputs/bundle/release
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          echo "build-tools: $BT"
+          $BT/aapt dump badging app/build/outputs/apk/release/app-release.apk | head -5
+          echo "--- permissions ---"
+          $BT/aapt dump permissions app/build/outputs/apk/release/app-release.apk || true
+          echo "--- icon in apk ---"
+          unzip -l app/build/outputs/apk/release/app-release.apk | grep -i ic_launcher
+          $BT/apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk | head -4
+      - name: Emulator proof on exact release APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            adb install -r app/build/outputs/apk/release/app-release.apk
+            adb shell monkey -p com.mousa.travel -c android.intent.category.LAUNCHER 1
+            sleep 3
+            python3 tools/capture.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-proof
+          path: |
+            captures/*.png
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/bundle/release/*.aab
+          retention-days: 14
