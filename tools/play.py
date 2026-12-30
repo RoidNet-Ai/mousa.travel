@@ -5,6 +5,8 @@ Modes:
   inventory  read-only edit, then delete it (nothing sent)
   publish    data safety + bundle + listings + images + production + explicit send
   verify     independent read-back in a fresh edit, then delete it
+  send       data safety + exact match check + validate + explicit send only
+             (never uploads a bundle, never deletes/uploads images)
 Secrets come from CI env only and are never printed.
 """
 import csv
@@ -245,6 +247,110 @@ def publish(s):
           "google_error=Changes cannot be sent for review automatically")
 
 
+EXPECTED_CONTACT = {
+    "contactEmail": "info@roidnet.com",
+    "contactPhone": "+905510185488",
+    "contactWebsite": "https://roidnet.com",
+}
+
+
+def check_exact_state(s, eid, label):
+    """Assert saved Play state exactly matches repo source. Returns problems."""
+    problems = []
+    st, det = req(s, "GET", f"{PB}/{PKG}/edits/{eid}/details")
+    print(label, "DETAILS", st, json.dumps(det, ensure_ascii=False)[:600])
+    for k, v in EXPECTED_CONTACT.items():
+        if det.get(k) != v:
+            problems.append(f"contact {k}={det.get(k)!r} expected {v!r}")
+    st, lst = req(s, "GET", f"{PB}/{PKG}/edits/{eid}/listings")
+    by_lang = {i.get("language"): i for i in lst.get("listings", [])}
+    print(label, "LISTING_LANGS", st, sorted(by_lang))
+    for lang, exp in LISTINGS.items():
+        got = by_lang.get(lang) or {}
+        for field in ("title", "shortDescription", "fullDescription"):
+            ok = (got.get(field) or "") == exp[field]
+            print(label, "MATCH", lang, field, ok,
+                  "len", len(got.get(field) or ""), len(exp[field]))
+            if not ok:
+                problems.append(f"listing {lang} {field} mismatch")
+        for itype, want in (("icon", 1), ("featureGraphic", 1),
+                            ("phoneScreenshots", 8)):
+            st2, imgs = req(s, "GET",
+                            f"{PB}/{PKG}/edits/{eid}/listings/{lang}/{itype}")
+            n = len(imgs.get("images", [])) if isinstance(imgs, dict) else -1
+            print(label, "IMAGES", lang, itype, st2, n, "expected", want)
+            if st2 >= 400 or n != want:
+                problems.append(f"images {lang} {itype}={n} expected {want}")
+    st, tr = req(s, "GET", f"{PB}/{PKG}/edits/{eid}/tracks")
+    prod = [x for x in tr.get("tracks", []) if x.get("track") == "production"]
+    rel = (prod[0].get("releases") or [{}])[0] if prod else {}
+    print(label, "PRODUCTION", st, json.dumps(rel, ensure_ascii=False)[:1200])
+    if rel.get("name") != VERSION_NAME:
+        problems.append(f"production name={rel.get('name')!r}")
+    if [str(c) for c in rel.get("versionCodes", [])] != [str(VERSION_CODE)]:
+        problems.append(f"production versionCodes={rel.get('versionCodes')!r}")
+    notes = {n.get("language"): n.get("text") for n in rel.get("releaseNotes", [])}
+    for n in RELEASE_NOTES:
+        if notes.get(n["language"]) != n["text"]:
+            problems.append(f"releaseNotes {n['language']} mismatch")
+    print(label, "RELEASE_NOTES_MATCH", not any(
+        p.startswith("releaseNotes") for p in problems), sorted(notes))
+    st, bun = req(s, "GET", f"{PB}/{PKG}/edits/{eid}/bundles")
+    codes = [b.get("versionCode") for b in bun.get("bundles", [])]
+    print(label, "BUNDLES", st, codes, "has9003", VERSION_CODE in codes)
+    if VERSION_CODE not in codes:
+        problems.append("bundle 9003 missing")
+    return problems
+
+
+def send_only(s):
+    # Guard: this mode must never re-upload bundle/images (the 2026-12-30
+    # full-publish retry failed mid image upload). It only reads, validates
+    # and commits the already-saved changes explicitly for review.
+    csv_text = validate_data_safety("store/data-safety.csv")
+    st, d = req(s, "POST", f"{PB}/{PKG}/dataSafety", {"safetyLabels": csv_text})
+    must("DATA_SAFETY_POST", st, d, ok=(204, 200))
+    print("DATA_SAFETY_OK no-data-collected (write-only, no read-back claimed)")
+
+    st, ed = req(s, "POST", f"{PB}/{PKG}/edits", {})
+    must("SEND_EDIT_CREATE", st, {"id": ed.get("id")})
+    eid = ed["id"]
+    problems = check_exact_state(s, eid, "SEND_CHECK")
+    if problems:
+        print("MATCH_PROBLEMS", json.dumps(problems, ensure_ascii=False))
+        req(s, "DELETE", f"{PB}/{PKG}/edits/{eid}")
+        raise SystemExit("MATCH_FAILED not sending: " + "; ".join(problems))
+    print("MATCH_OK name/short/full AR+EN, icon/feature/8 screenshots each, "
+          "contact, release notes, production 2.0.0/9003")
+
+    st, d = req(s, "POST", f"{PB}/{PKG}/edits/{eid}:validate", {})
+    print("EDIT_VALIDATE", st, json.dumps(d, ensure_ascii=False)[:1600])
+    if st >= 400:
+        req(s, "DELETE", f"{PB}/{PKG}/edits/{eid}")
+        raise SystemExit(f"VALIDATE_FAILED status={st}")
+
+    st, d = req(s, "POST",
+                f"{PB}/{PKG}/edits/{eid}:commit?changesNotSentForReview=false", {})
+    print("EDIT_COMMIT_SEND", st, json.dumps(d, ensure_ascii=False)[:2000])
+    if st >= 400:
+        # Do not save with changesNotSentForReview=true and do not claim sent.
+        req(s, "DELETE", f"{PB}/{PKG}/edits/{eid}")
+        print("NOT_SENT google_refused_explicit_send=true")
+        raise SystemExit(f"SEND_REFUSED status={st} body={json.dumps(d, ensure_ascii=False)[:1600]}")
+    print("SENT_FOR_REVIEW explicit changesNotSentForReview=false commit_status=", st)
+    # Independent read-back in a fresh edit.
+    st, ed2 = req(s, "POST", f"{PB}/{PKG}/edits", {})
+    must("READBACK_EDIT_CREATE", st, {"id": ed2.get("id")})
+    eid2 = ed2["id"]
+    try:
+        problems = check_exact_state(s, eid2, "READBACK")
+    finally:
+        req(s, "DELETE", f"{PB}/{PKG}/edits/{eid2}")
+    if problems:
+        raise SystemExit("READBACK_MISMATCH " + "; ".join(problems))
+    print("READBACK_OK production 2.0.0/9003 listings images contact notes exact")
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "inventory"
     print("PACKAGE", PKG, "MODE", mode)
@@ -255,6 +361,8 @@ def main():
         read_state(s, "VERIFY")
     elif mode == "publish":
         publish(s)
+    elif mode == "send":
+        send_only(s)
     else:
         raise SystemExit("unknown mode " + mode)
 
